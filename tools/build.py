@@ -492,5 +492,173 @@ for ln in CAM_VARS:
     s = s.replace(ln + "\n", "", 1)
 s = must(s, "\nvariables:\n", "\nvariables:\n" + "\n".join(CAM_VARS) + "\n")
 
+# ── 2026.12 additions ────────────────────────────────────────────────────────────────────────────────────────────────
+# Notification counters, an action that runs only on repeats, Cancel without other buttons, the resolution
+# notification's time_since_trigger and counters taken from the alert (not the resolution trigger), and an option to
+# skip the resolution notification when no alert was sent.
+
+# documentation
+s = must(
+    s,
+    "    - `{{ time_since_trigger }}` — Time elapsed since trigger entity last changed (e.g. 4 min 32 sec ago), updates on each repeat\n",
+    "    - `{{ time_since_trigger }}` — Time elapsed since trigger entity last changed (e.g. 4 min 32 sec ago), updates on each repeat."
+    " In the resolution notification it is the time since the alert started\n"
+    "    - `{{ notification_count }}` — Number of notifications sent for this alert, counting the current one (1 on the first notification, 2 on the first repeat, ...)\n"
+    "    - `{{ reminder_count }}` — Number of repeats (reminders) sent: notification_count minus 1\n",
+)
+s = must(
+    s,
+    "            Select which buttons to show on the first notification.\n"
+    "            Buttons only appear on the first notification, not on repeats.\n",
+    "            Select which buttons to show. The buttons appear on every notification, including repeats.\n",
+)
+
+# counters: top-level start values, then +1 right before each notification is sent (first and each repeat)
+s = must(s, "  repeat_count: 0\n", "  repeat_count: 0\n  notification_count: 0\n  reminder_count: 0\n")
+COUNT_UP = (
+    "{ind}notification_count: '{{{{ notification_count | int + 1 }}}}'\n"
+    "{ind}reminder_count: '{{{{ notification_count | int - 1 }}}}'\n"
+)
+s = must(s, "    - variables:\n        time_since_trigger: >\n",
+         "    - variables:\n" + COUNT_UP.format(ind="        ") + "        time_since_trigger: >\n")
+s = must(s, "              - variables:\n                  time_since_trigger: >\n",
+         "              - variables:\n" + COUNT_UP.format(ind="                  ") + "                  time_since_trigger: >\n")
+
+# custom action on repeats only
+s = must(
+    s,
+    "        custom_action_on_clear:\n          name: \"Custom Action - On Clear\"",
+    """        custom_action_repeat:
+          name: "Custom Action - On Each Repeat"
+          description: >
+            Actions run on each repeat (reminder), not on the first notification. Use it for a stronger action on
+            reminders, e.g. flash the lights or make an announcement, while the first notification stays gentle.
+            Runs together with On Each Notification. reminder_count is 1 on the first repeat.
+          default: []
+          selector:
+            action: {}
+
+        custom_action_on_clear:
+          name: "Custom Action - On Clear\"""",
+)
+s = must(
+    s,
+    "                  - choose: []\n                    default: !input custom_action_issue_state\n",
+    "                  - choose: []\n                    default: !input custom_action_issue_state\n"
+    "                  - choose: []\n                    default: !input custom_action_repeat\n",
+)
+
+# Cancel without other buttons
+s = must(
+    s,
+    "        action_button_stop_label:\n          name: \"Cancel Button Label\"",
+    """        cancel_without_buttons:
+          name: "Show Cancel Without Other Buttons"
+          description: >
+            Show the Cancel button even when no action buttons are enabled above, so an alert can be stopped from
+            the phone. Needs Show Cancel Button on. Without repeats, Cancel only waits for a press when Button
+            Timeout is above 0.
+          default: false
+          selector:
+            boolean: {}
+
+        action_button_stop_label:
+          name: "Cancel Button Label\"""",
+)
+s = must(s, "  include_cancel_button: !input include_cancel_button\n",
+         "  include_cancel_button: !input include_cancel_button\n  cancel_without_buttons: !input cancel_without_buttons\n")
+s = must(
+    s,
+    "{% if include_action_buttons | length > 0 and include_cancel_button and action_button_stop_label != '' %}",
+    "{% if (include_action_buttons | length > 0 or cancel_without_buttons) and include_cancel_button and action_button_stop_label != '' %}",
+    count=2,
+)
+
+# resolution: skip when no alert was sent
+s = must(
+    s,
+    "        resolution_trigger:\n          name: \"Resolution Trigger\"",
+    """        skip_resolution_if_not_sent:
+          name: "Skip Resolution Notification if No Alert Was Sent"
+          description: >
+            Don't send the resolution notification when the alert never went out, e.g. the door closed again before
+            the trigger's "for" time or the Time Delay ran out. Works when the Resolution Trigger is on the same
+            entity as the Alert Trigger; otherwise the resolution notification is sent as usual.
+          default: false
+          selector:
+            boolean: {}
+
+        resolution_trigger:
+          name: "Resolution Trigger\"""",
+)
+s = must(s, "  enable_resolution_notification: !input enable_resolution_notification\n",
+         "  enable_resolution_notification: !input enable_resolution_notification\n"
+         "  skip_resolution_if_not_sent: !input skip_resolution_if_not_sent\n")
+
+# resolution: work out when the alert started (the entity's previous change, else the restart helper), whether an
+# alert was sent and how many notifications went out, before the helpers are cleared
+RES_INFO = """          # ── Smart Repeating Alerts: the alert this resolution ends ─────────
+          - variables:
+              _res_entity: "{{ trigger.get('entity_id', '') | string }}"
+              _res_match: >-
+                {%- set ns = namespace(found=false, for_s=0) -%}
+                {% for t in alert_trigger_list %}
+                  {% set ids = t.get('entity_id') or (t.get('target') or {}).get('entity_id') or [] %}
+                  {% set ids = [ids] if ids is string else (ids | list) %}
+                  {% if _res_entity in ids and not ns.found %}
+                    {% set f = t.get('for') or (t.get('options') or {}).get('for') %}
+                    {% if f is mapping %}
+                      {% set ns.for_s = (f.get('days', 0) | float(0)) * 86400 + (f.get('hours', 0) | float(0)) * 3600
+                         + (f.get('minutes', 0) | float(0)) * 60 + (f.get('seconds', 0) | float(0)) %}
+                    {% elif f is string and f.count(':') == 2 %}
+                      {% set p = f.split(':') %}
+                      {% set ns.for_s = (p[0] | float(0)) * 3600 + (p[1] | float(0)) * 60 + (p[2] | float(0)) %}
+                    {% elif f is number %}
+                      {% set ns.for_s = f %}
+                    {% endif %}
+                    {% set ns.found = true %}
+                  {% endif %}
+                {% endfor %}
+                {{ {'found': ns.found and _res_entity != '' and trigger.from_state is defined and trigger.from_state is not none,
+                    'for_s': ns.for_s} }}
+              _res_helper: >-
+                {% set raw = states(persistence_text) if include_persistence and persistence_text else '' %}
+                {{ raw | from_json if raw is string and raw.startswith('{') else {} }}
+              _res_lead_s: >-
+                {% set d = duration_issue_state %}
+                {{ _res_match.for_s | float(0) + (d.get('days', 0) | float(0)) * 86400 + (d.get('hours', 0) | float(0)) * 3600
+                   + (d.get('minutes', 0) | float(0)) * 60 + (d.get('seconds', 0) | float(0)) }}
+              _res_repeat_s: >-
+                {% set r = time_between_repeat_notification %}
+                {{ (r.get('days', 0) | float(0)) * 86400 + (r.get('hours', 0) | float(0)) * 3600
+                   + (r.get('minutes', 0) | float(0)) * 60 + (r.get('seconds', 0) | float(0)) }}
+              alert_started_at: >-
+                {%- if _res_match.found -%}{{ as_timestamp(trigger.from_state.last_changed) }}
+                {%- elif _res_helper.get('fired_at') -%}{{ _res_helper.fired_at | float }}
+                {%- else -%}{{ trigger_fired_at | float }}{%- endif -%}
+              _res_known: "{{ _res_match.found or _res_helper.get('fired_at') is not none }}"
+              _res_elapsed: "{{ (as_timestamp(now()) - alert_started_at | float) if _res_known else 0 }}"
+              alert_was_sent: "{{ (not _res_known) or _res_elapsed | float >= _res_lead_s | float }}"
+              notification_count: >-
+                {%- if not _res_known or not alert_was_sent -%}0
+                {%- elif not repeat_notification or _res_repeat_s | float <= 0 -%}1
+                {%- else -%}
+                  {%- set n = 1 + ((_res_elapsed | float - _res_lead_s | float) / _res_repeat_s | float) | int -%}
+                  {{ [n, max_repeat_count | int] | min if max_repeat_count | int > 0 else n }}
+                {%- endif -%}
+              reminder_count: "{{ [notification_count | int - 1, 0] | max }}"
+              trigger_fired_at: "{{ alert_started_at }}"
+
+"""
+s = must(s, "          # ── DEBUG: resolution trigger fired", RES_INFO + "          # ── DEBUG: resolution trigger fired")
+s = must(
+    s,
+    "              - condition: template\n                value_template: '{{ enable_resolution_notification }}'\n"
+    "            then:\n              - variables:\n                  res_btn_1",
+    "              - condition: template\n"
+    "                value_template: '{{ enable_resolution_notification and (alert_was_sent or not skip_resolution_if_not_sent) }}'\n"
+    "            then:\n              - variables:\n                  res_btn_1",
+)
+
 OUT.write_text(s)
 print(f"wrote {OUT.name}: {len(s.splitlines())} lines, {added} notification sends extended")

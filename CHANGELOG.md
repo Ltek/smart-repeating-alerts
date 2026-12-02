@@ -3,6 +3,24 @@
 Build numbers continue from Repeating Alert Notifications (last build 2026.07.30.39). Builds .1 to .3 below were
 made locally before the numbering was settled and were never published; .42 is the first published build.
 
+## v2026.12.02.45 — 2026-12-02
+
+- **New variables `notification_count` and `reminder_count`** for titles, messages and actions: the number of
+  notifications sent so far, counting the current one (1, 2, 3, ...), and the number of repeats (0, 1, 2, ...).
+- **Custom Action - On Each Repeat** (Custom Actions): runs on repeats only, not on the first notification, so the
+  first alert can stay gentle and the reminders do more.
+- **Show Cancel Without Other Buttons** (Action Buttons, off by default): the Cancel button appears even when no
+  action buttons are enabled.
+- **Skip Resolution Notification if No Alert Was Sent** (Resolution, off by default): no "resolved" notification
+  when the alert never went out, e.g. the door closed before the trigger's `for` time or the Time Delay. Works when
+  the Resolution Trigger is on the same entity as the Alert Trigger.
+- FIXED: `time_since_trigger` (and `trigger_fired_at`) in the resolution notification showed "just now". They now
+  count from when the alert started: the entity's previous change when the Resolution Trigger is on the alert's
+  entity, else the Restart Persistence helper. `notification_count` there is the number of notifications the
+  alert sent (worked out from the timing).
+- The Action Buttons description now says the buttons appear on every notification, including repeats (they always
+  did).
+
 ## v2026.11.13.44 — 2026-11-13
 
 - **Manual run works.** *Run actions* in the automation's menu (or `automation.trigger`) now sends the alert, with

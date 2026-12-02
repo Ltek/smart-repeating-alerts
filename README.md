@@ -27,7 +27,7 @@ its name, so an existing Repeating Alerts automation switches by changing only i
 ## Variables for titles and messages
 
 `friendly_name`, `device_name`, `entity_area_name`, `trigger_entity_state`, `time_since_trigger`, `trigger_fired_at`,
-`camera_name`, `time`, and any template.
+`notification_count`, `reminder_count`, `camera_name`, `time`, and any template.
 
 ## Building
 

@@ -4,7 +4,7 @@ blueprint:
 
     **Repeating, actionable alerts for doors, windows, leaks, cameras and more**
 
-    🚀 Version 2026.11.13.44
+    🚀 Version 2026.12.02.45
 
     Smart Repeating Alerts is Repeating Alert Notifications (2026.07.30.39) plus camera snapshots, more delivery options and a
     test mode. Every Repeating Alerts input keeps its name, so an existing Repeating Alerts automation switches by
@@ -44,7 +44,9 @@ blueprint:
     - `{{ trigger.entity_id }}` — Entity that fired the trigger (if state-based)
     - `{{ states('sensor.my_sensor') }}` — Current state of any entity
     - `{{ trigger_entity_state }}` — State of the triggering entity at the time of trigger (e.g. on, off, open)
-    - `{{ time_since_trigger }}` — Time elapsed since trigger entity last changed (e.g. 4 min 32 sec ago), updates on each repeat
+    - `{{ time_since_trigger }}` — Time elapsed since trigger entity last changed (e.g. 4 min 32 sec ago), updates on each repeat. In the resolution notification it is the time since the alert started
+    - `{{ notification_count }}` — Number of notifications sent for this alert, counting the current one (1 on the first notification, 2 on the first repeat, ...)
+    - `{{ reminder_count }}` — Number of repeats (reminders) sent: notification_count minus 1
     - `{{ friendly_name }}` - Friendly Name of the triggering entity
     - `{{ device_name }}` — Name of the device the triggering entity belongs to (blank if entity has no device)
     - `{{ entity_area_name }}` — Name of the area assigned to the triggering entity or its device (blank if unassigned)
@@ -149,6 +151,16 @@ blueprint:
         custom_action_issue_state:
           name: "Custom Action - On Each Notification"
           description: Actions run each time a notification is sent (including repeats).
+          default: []
+          selector:
+            action: {}
+
+        custom_action_repeat:
+          name: "Custom Action - On Each Repeat"
+          description: >
+            Actions run on each repeat (reminder), not on the first notification. Use it for a stronger action on
+            reminders, e.g. flash the lights or make an announcement, while the first notification stays gentle.
+            Runs together with On Each Notification. reminder_count is 1 on the first repeat.
           default: []
           selector:
             action: {}
@@ -339,8 +351,7 @@ blueprint:
         include_action_buttons:
           name: "Enable Action Buttons"
           description: >
-            Select which buttons to show on the first notification.
-            Buttons only appear on the first notification, not on repeats.
+            Select which buttons to show. The buttons appear on every notification, including repeats.
             If a button is pressed, the repeat loop is skipped and the button's action fires instead.
           default: []
           selector:
@@ -471,6 +482,16 @@ blueprint:
           selector:
             boolean: {}
 
+        cancel_without_buttons:
+          name: "Show Cancel Without Other Buttons"
+          description: >
+            Show the Cancel button even when no action buttons are enabled above, so an alert can be stopped from
+            the phone. Needs Show Cancel Button on. Without repeats, Cancel only waits for a press when Button
+            Timeout is above 0.
+          default: false
+          selector:
+            boolean: {}
+
         action_button_stop_label:
           name: "Cancel Button Label"
           description: >
@@ -588,6 +609,16 @@ blueprint:
           selector:
             boolean: {}
             
+        skip_resolution_if_not_sent:
+          name: "Skip Resolution Notification if No Alert Was Sent"
+          description: >
+            Don't send the resolution notification when the alert never went out, e.g. the door closed again before
+            the trigger's "for" time or the Time Delay ran out. Works when the Resolution Trigger is on the same
+            entity as the Alert Trigger; otherwise the resolution notification is sent as usual.
+          default: false
+          selector:
+            boolean: {}
+
         resolution_trigger:
           name: "Resolution Trigger"
           description: >
@@ -1103,6 +1134,7 @@ variables:
   ios_sound: !input ios_sound
   include_action_buttons: !input include_action_buttons
   include_cancel_button: !input include_cancel_button
+  cancel_without_buttons: !input cancel_without_buttons
   action_button_1_label: !input action_button_1_label
   action_button_2_label: !input action_button_2_label
   action_button_3_label: !input action_button_3_label
@@ -1126,6 +1158,7 @@ variables:
   persistence_timer: !input persistence_timer
   persistence_text: !input persistence_text
   enable_resolution_notification: !input enable_resolution_notification
+  skip_resolution_if_not_sent: !input skip_resolution_if_not_sent
   resolution_notification_message: !input resolution_notification_message
   resolution_notification_click_url: !input resolution_notification_click_url
   resolution_notification_color: !input resolution_notification_color
@@ -1136,6 +1169,8 @@ variables:
   resolution_button_2_label: !input resolution_button_2_label
   resolution_button_3_label: !input resolution_button_3_label
   repeat_count: 0
+  notification_count: 0
+  reminder_count: 0
   run_mode: !input run_mode
   per_entity: "{{ run_mode == 'parallel' }}"
   snapshot_delay: !input snapshot_delay
@@ -1367,7 +1402,7 @@ actions:
                 {% if 'enable_action_button_3' in include_action_buttons and action_button_3_label != '' %}
                   {% set uri = action_button_3_uri | default('') %}{% set actions = actions + [{'action': 'URI', 'title': action_button_3_label, 'uri': uri} if uri else {'action': 'BTN3_' ~ context.id, 'title': action_button_3_label}] %}
                 {% endif %}
-                {% if include_action_buttons | length > 0 and include_cancel_button and action_button_stop_label != '' %}
+                {% if (include_action_buttons | length > 0 or cancel_without_buttons) and include_cancel_button and action_button_stop_label != '' %}
                   {% set actions = actions + [{'action': 'STOP_' ~ context.id, 'title': action_button_stop_label}] %}
                 {% endif %}
                 {{ actions }}
@@ -1466,6 +1501,58 @@ actions:
                   automation: "{{ this.entity_id }}"
                   entity: "{{ alert_key }}"
 
+          # ── Smart Repeating Alerts: the alert this resolution ends ─────────
+          - variables:
+              _res_entity: "{{ trigger.get('entity_id', '') | string }}"
+              _res_match: >-
+                {%- set ns = namespace(found=false, for_s=0) -%}
+                {% for t in alert_trigger_list %}
+                  {% set ids = t.get('entity_id') or (t.get('target') or {}).get('entity_id') or [] %}
+                  {% set ids = [ids] if ids is string else (ids | list) %}
+                  {% if _res_entity in ids and not ns.found %}
+                    {% set f = t.get('for') or (t.get('options') or {}).get('for') %}
+                    {% if f is mapping %}
+                      {% set ns.for_s = (f.get('days', 0) | float(0)) * 86400 + (f.get('hours', 0) | float(0)) * 3600
+                         + (f.get('minutes', 0) | float(0)) * 60 + (f.get('seconds', 0) | float(0)) %}
+                    {% elif f is string and f.count(':') == 2 %}
+                      {% set p = f.split(':') %}
+                      {% set ns.for_s = (p[0] | float(0)) * 3600 + (p[1] | float(0)) * 60 + (p[2] | float(0)) %}
+                    {% elif f is number %}
+                      {% set ns.for_s = f %}
+                    {% endif %}
+                    {% set ns.found = true %}
+                  {% endif %}
+                {% endfor %}
+                {{ {'found': ns.found and _res_entity != '' and trigger.from_state is defined and trigger.from_state is not none,
+                    'for_s': ns.for_s} }}
+              _res_helper: >-
+                {% set raw = states(persistence_text) if include_persistence and persistence_text else '' %}
+                {{ raw | from_json if raw is string and raw.startswith('{') else {} }}
+              _res_lead_s: >-
+                {% set d = duration_issue_state %}
+                {{ _res_match.for_s | float(0) + (d.get('days', 0) | float(0)) * 86400 + (d.get('hours', 0) | float(0)) * 3600
+                   + (d.get('minutes', 0) | float(0)) * 60 + (d.get('seconds', 0) | float(0)) }}
+              _res_repeat_s: >-
+                {% set r = time_between_repeat_notification %}
+                {{ (r.get('days', 0) | float(0)) * 86400 + (r.get('hours', 0) | float(0)) * 3600
+                   + (r.get('minutes', 0) | float(0)) * 60 + (r.get('seconds', 0) | float(0)) }}
+              alert_started_at: >-
+                {%- if _res_match.found -%}{{ as_timestamp(trigger.from_state.last_changed) }}
+                {%- elif _res_helper.get('fired_at') -%}{{ _res_helper.fired_at | float }}
+                {%- else -%}{{ trigger_fired_at | float }}{%- endif -%}
+              _res_known: "{{ _res_match.found or _res_helper.get('fired_at') is not none }}"
+              _res_elapsed: "{{ (as_timestamp(now()) - alert_started_at | float) if _res_known else 0 }}"
+              alert_was_sent: "{{ (not _res_known) or _res_elapsed | float >= _res_lead_s | float }}"
+              notification_count: >-
+                {%- if not _res_known or not alert_was_sent -%}0
+                {%- elif not repeat_notification or _res_repeat_s | float <= 0 -%}1
+                {%- else -%}
+                  {%- set n = 1 + ((_res_elapsed | float - _res_lead_s | float) / _res_repeat_s | float) | int -%}
+                  {{ [n, max_repeat_count | int] | min if max_repeat_count | int > 0 else n }}
+                {%- endif -%}
+              reminder_count: "{{ [notification_count | int - 1, 0] | max }}"
+              trigger_fired_at: "{{ alert_started_at }}"
+
           # ── DEBUG: resolution trigger fired ──────────────────────────────────
           - if:
               - condition: template
@@ -1526,7 +1613,7 @@ actions:
           # ── 4. SEND RESOLUTION NOTIFICATION (optional) ─────────────────────
           - if:
               - condition: template
-                value_template: '{{ enable_resolution_notification }}'
+                value_template: '{{ enable_resolution_notification and (alert_was_sent or not skip_resolution_if_not_sent) }}'
             then:
               - variables:
                   res_btn_1: '{{ "RES1_" ~ context.id }}'
@@ -1755,13 +1842,15 @@ actions:
           {% if 'enable_action_button_3' in include_action_buttons and action_button_3_label != '' %}
             {% set uri = action_button_3_uri | default('') %}{% set actions = actions + [{'action': 'URI', 'title': action_button_3_label, 'uri': uri} if uri else {'action': 'BTN3_' ~ context.id, 'title': action_button_3_label}] %}
           {% endif %}
-          {% if include_action_buttons | length > 0 and include_cancel_button and action_button_stop_label != '' %}
+          {% if (include_action_buttons | length > 0 or cancel_without_buttons) and include_cancel_button and action_button_stop_label != '' %}
             {% set actions = actions + [{'action': 'STOP_' ~ context.id, 'title': action_button_stop_label}] %}
           {% endif %}
           {{ actions }}
 
     # ── FIRST NOTIFICATION ────────────────────────────────────────────────────
     - variables:
+        notification_count: '{{ notification_count | int + 1 }}'
+        reminder_count: '{{ notification_count | int - 1 }}'
         time_since_trigger: >
           {% set diff = (as_timestamp(now()) - trigger_fired_at) | int %}
           {% if diff < 1 %}
@@ -2078,6 +2167,8 @@ actions:
                 value_template: '{{ repeat_notification and (max_repeat_count == 0 or repeat_count < max_repeat_count) }}'
             sequence:
               - variables:
+                  notification_count: '{{ notification_count | int + 1 }}'
+                  reminder_count: '{{ notification_count | int - 1 }}'
                   time_since_trigger: >
                     {% set diff = (as_timestamp(now()) - trigger_fired_at) | int %}
                     {% if diff < 1 %}
@@ -2145,6 +2236,8 @@ actions:
                               actions: '{{ actions_list }}'
                   - choose: []
                     default: !input custom_action_issue_state
+                  - choose: []
+                    default: !input custom_action_repeat
 
               # ── WAIT FOR BUTTON PRESS ON REPEAT ───────────────────────────
               - if:
