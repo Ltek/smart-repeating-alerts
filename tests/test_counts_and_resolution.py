@@ -1,4 +1,4 @@
-"""2026.12 additions: notification counters, On Each Repeat, Cancel without other buttons, and the resolution
+"""2026.12 additions: notification counters, On Each Repeat, Cancel on its own, and the resolution
 notification's time and Skip Resolution if No Alert Was Sent."""
 
 import shutil
@@ -61,30 +61,46 @@ async def test_counters_and_repeat_only_action(hass: Any, tmp_path: Path) -> Non
     assert [int(c.data["n"]) for c in repeats] == [1, 2]
 
 
-async def test_cancel_only_when_asked(hass: Any, tmp_path: Path) -> None:
-    sent, _ = await _setup(hass, tmp_path, {"cancel_without_buttons": True})
+async def test_cancel_shows_without_other_buttons(hass: Any, tmp_path: Path) -> None:
+    """Show Cancel Button (on by default) with no action buttons: Cancel is the only button, on every send."""
+    sent, _ = await _setup(hass, tmp_path, {**REPEATS, "custom_action_repeat": [], "action_button_stop_label": "Cancel Alert"})
     hass.states.async_set(DOOR, "on")
-    await _wait(sent, 1)
-    actions = sent[0].data["data"]["actions"]
-    assert [a["title"] for a in actions] == ["Cancel"] and actions[0]["action"].startswith("STOP_")
+    await _wait(sent, 3)
+    for c in sent:
+        actions = c.data["data"]["actions"]
+        assert [x["title"] for x in actions] == ["Cancel Alert"] and actions[0]["action"].startswith("STOP_")
 
 
-async def test_cancel_only_stops_the_repeats(hass: Any, tmp_path: Path) -> None:
-    sent, _ = await _setup(hass, tmp_path, {**REPEATS, "max_repeat_count": 5, "cancel_without_buttons": True,
-                                            "enable_cancelled_notification": False})
+async def test_cancel_only_press_stops_and_sends_cancelled(hass: Any, tmp_path: Path) -> None:
+    sent, calls = await _setup(hass, tmp_path, {
+        **REPEATS, "max_repeat_count": 5, "custom_action_repeat": [],
+        "custom_action_cancelled_notification": [{"action": "test.repeat", "data": {"n": 99}}],
+        "action_button_1_action": [{"action": "test.repeat", "data": {"n": 1}}],
+        "include_auto_actions": ["enable_auto_action_1"],
+    })
     hass.states.async_set(DOOR, "on")
     await _wait(sent, 1)
     stop = sent[0].data["data"]["actions"][0]["action"]
     hass.bus.async_fire("mobile_app_notification_action", {"action": stop})
     await asyncio.sleep(2.5)
-    assert len(sent) == 1
+    # the alert, then the cancelled notification; no repeats after the press
+    assert len(sent) == 2 and "Cancelled" in sent[1].data["title"]
+    # the cancelled custom action ran; Button 1 / auto actions did not
+    assert [int(c.data["n"]) for c in calls] == [99]
 
 
-async def test_no_cancel_by_default(hass: Any, tmp_path: Path) -> None:
-    sent, _ = await _setup(hass, tmp_path, {})
+async def test_cancel_only_timeout_continues_repeats(hass: Any, tmp_path: Path) -> None:
+    sent, _ = await _setup(hass, tmp_path, {**REPEATS, "custom_action_repeat": []})
     hass.states.async_set(DOOR, "on")
-    await _wait(sent, 1)
-    assert sent[0].data["data"]["actions"] == []
+    await _wait(sent, 3)
+    assert len(sent) == 3
+
+
+async def test_no_buttons_without_cancel(hass: Any, tmp_path: Path) -> None:
+    sent, _ = await _setup(hass, tmp_path, {**REPEATS, "custom_action_repeat": [], "include_cancel_button": False})
+    hass.states.async_set(DOOR, "on")
+    await _wait(sent, 3)
+    assert len(sent) == 3 and all(c.data["data"]["actions"] == [] for c in sent)
 
 
 RESOLUTION = {

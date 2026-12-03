@@ -493,7 +493,7 @@ for ln in CAM_VARS:
 s = must(s, "\nvariables:\n", "\nvariables:\n" + "\n".join(CAM_VARS) + "\n")
 
 # ── 2026.12 additions ────────────────────────────────────────────────────────────────────────────────────────────────
-# Notification counters, an action that runs only on repeats, Cancel without other buttons, the resolution
+# Notification counters, an action that runs only on repeats, Cancel on its own, the resolution
 # notification's time_since_trigger and counters taken from the alert (not the resolution trigger), and an option to
 # skip the resolution notification when no alert was sent.
 
@@ -548,29 +548,18 @@ s = must(
     "                  - choose: []\n                    default: !input custom_action_repeat\n",
 )
 
-# Cancel without other buttons
+# Cancel shows whenever Show Cancel Button is on, also with no action buttons (it used to need one of Buttons 1-3).
+# The wait for a press is gated on actions_list (not on include_action_buttons), so a Cancel-only list gets the wait.
 s = must(
     s,
-    "        action_button_stop_label:\n          name: \"Cancel Button Label\"",
-    """        cancel_without_buttons:
-          name: "Show Cancel Without Other Buttons"
-          description: >
-            Show the Cancel button even when no action buttons are enabled above, so an alert can be stopped from
-            the phone. Needs Show Cancel Button on. Without repeats, Cancel only waits for a press when Button
-            Timeout is above 0.
-          default: false
-          selector:
-            boolean: {}
-
-        action_button_stop_label:
-          name: "Cancel Button Label\"""",
+    "            When enabled, a Cancel button is appended after any action buttons.\n",
+    "            When enabled, a Cancel button is added after any action buttons, or on its own when no action buttons\n"
+    "            are enabled.\n",
 )
-s = must(s, "  include_cancel_button: !input include_cancel_button\n",
-         "  include_cancel_button: !input include_cancel_button\n  cancel_without_buttons: !input cancel_without_buttons\n")
 s = must(
     s,
     "{% if include_action_buttons | length > 0 and include_cancel_button and action_button_stop_label != '' %}",
-    "{% if (include_action_buttons | length > 0 or cancel_without_buttons) and include_cancel_button and action_button_stop_label != '' %}",
+    "{% if include_cancel_button and action_button_stop_label != '' %}",
     count=2,
 )
 

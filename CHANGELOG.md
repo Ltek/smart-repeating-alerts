@@ -3,6 +3,13 @@
 Build numbers continue from Repeating Alert Notifications (last build 2026.07.30.39). Builds .1 to .3 below were
 made locally before the numbering was settled and were never published; .42 is the first published build.
 
+## v2026.12.03.46 — 2026-12-03
+
+- Fix: Cancel button now shows when no action buttons are enabled. With *Show Cancel Button* on (the default) and no
+  Buttons 1-3, notifications had no buttons at all. Cancel now waits for a press, stops the repeats and sends the
+  Cancelled notification as with other buttons. This replaces 2026.12.02.45's *Show Cancel Without Other Buttons*
+  option, which is removed (turn *Show Cancel Button* off for no buttons).
+
 ## v2026.12.02.45 — 2026-12-02
 
 - **New variables `notification_count` and `reminder_count`** for titles, messages and actions: the number of

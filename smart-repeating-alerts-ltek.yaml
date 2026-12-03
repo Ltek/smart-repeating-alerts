@@ -4,7 +4,7 @@ blueprint:
 
     **Repeating, actionable alerts for doors, windows, leaks, cameras and more**
 
-    🚀 Version 2026.12.02.45
+    🚀 Version 2026.12.03.46
 
     Smart Repeating Alerts is Repeating Alert Notifications (2026.07.30.39) plus camera snapshots, more delivery options and a
     test mode. Every Repeating Alerts input keeps its name, so an existing Repeating Alerts automation switches by
@@ -474,21 +474,12 @@ blueprint:
         include_cancel_button:
           name: "Show Cancel Button"
           description: >
-            When enabled, a Cancel button is appended after any action buttons.
+            When enabled, a Cancel button is added after any action buttons, or on its own when no action buttons
+            are enabled.
             Pressing it stops the automation immediately — no actions fire and all repeats
             are cancelled. Disable this if you want to prevent users from dismissing
             the alert without taking a defined action.
           default: true
-          selector:
-            boolean: {}
-
-        cancel_without_buttons:
-          name: "Show Cancel Without Other Buttons"
-          description: >
-            Show the Cancel button even when no action buttons are enabled above, so an alert can be stopped from
-            the phone. Needs Show Cancel Button on. Without repeats, Cancel only waits for a press when Button
-            Timeout is above 0.
-          default: false
           selector:
             boolean: {}
 
@@ -1134,7 +1125,6 @@ variables:
   ios_sound: !input ios_sound
   include_action_buttons: !input include_action_buttons
   include_cancel_button: !input include_cancel_button
-  cancel_without_buttons: !input cancel_without_buttons
   action_button_1_label: !input action_button_1_label
   action_button_2_label: !input action_button_2_label
   action_button_3_label: !input action_button_3_label
@@ -1402,7 +1392,7 @@ actions:
                 {% if 'enable_action_button_3' in include_action_buttons and action_button_3_label != '' %}
                   {% set uri = action_button_3_uri | default('') %}{% set actions = actions + [{'action': 'URI', 'title': action_button_3_label, 'uri': uri} if uri else {'action': 'BTN3_' ~ context.id, 'title': action_button_3_label}] %}
                 {% endif %}
-                {% if (include_action_buttons | length > 0 or cancel_without_buttons) and include_cancel_button and action_button_stop_label != '' %}
+                {% if include_cancel_button and action_button_stop_label != '' %}
                   {% set actions = actions + [{'action': 'STOP_' ~ context.id, 'title': action_button_stop_label}] %}
                 {% endif %}
                 {{ actions }}
@@ -1842,7 +1832,7 @@ actions:
           {% if 'enable_action_button_3' in include_action_buttons and action_button_3_label != '' %}
             {% set uri = action_button_3_uri | default('') %}{% set actions = actions + [{'action': 'URI', 'title': action_button_3_label, 'uri': uri} if uri else {'action': 'BTN3_' ~ context.id, 'title': action_button_3_label}] %}
           {% endif %}
-          {% if (include_action_buttons | length > 0 or cancel_without_buttons) and include_cancel_button and action_button_stop_label != '' %}
+          {% if include_cancel_button and action_button_stop_label != '' %}
             {% set actions = actions + [{'action': 'STOP_' ~ context.id, 'title': action_button_stop_label}] %}
           {% endif %}
           {{ actions }}
