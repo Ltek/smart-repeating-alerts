@@ -3,6 +3,14 @@
 Build numbers continue from Repeating Alert Notifications (last build 2026.07.30.39). Builds .1 to .3 below were
 made locally before the numbering was settled and were never published; .42 is the first published build.
 
+## v2026.12.13.47 — 2026-12-13
+
+- FIXED: alerts whose trigger is a template reading states (e.g. `{{ state_attr('sensor.keypad', 'fire') == true }}`)
+  never sent anything. The alert triggers were also copied into `trigger_variables`, where Home Assistant can't
+  read states, so every trigger failed ("Use of 'state_attr' is not supported in limited templates"). The copy
+  wasn't used and is removed. Alerts with state, event or numeric triggers were not affected. Spook reported it as
+  "uses template functions where they cannot work".
+
 ## v2026.12.03.46 — 2026-12-03
 
 - Fix: Cancel button now shows when no action buttons are enabled. With *Show Cancel Button* on (the default) and no

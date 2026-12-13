@@ -916,9 +916,6 @@ blueprint:
 mode: restart
 max_exceeded: silent
 
-trigger_variables:
-  _alert_triggers: !input alert_trigger
-
 # ── Top-level variables (all declared at top level — cannot be nested) ────────
 variables:
   alert_trigger_list: !input alert_trigger
