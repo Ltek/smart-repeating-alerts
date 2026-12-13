@@ -637,6 +637,16 @@ RES_INFO = """          # ── Smart Repeating Alerts: the alert this resoluti
                 {%- endif -%}
               reminder_count: "{{ [notification_count | int - 1, 0] | max }}"
               trigger_fired_at: "{{ alert_started_at }}"
+              # no alert to resolve: the persistence helper shows none running, or (without one) the trigger's
+              #   entity only came back from unavailable / unknown, as after a restart (2026-12-13: "CO cleared" and
+              #   "Fire cleared" on every restart)
+              _res_from_restart: >-
+                {{ trigger.from_state is defined and trigger.from_state is not none
+                   and trigger.from_state.state in ['unavailable', 'unknown'] }}
+              _res_running: "{{ _res_helper.get('fired_at') is not none }}"
+              no_alert_to_resolve: >-
+                {{ (include_persistence and persistence_text and not _res_running)
+                   or (_res_from_restart and not _res_running) }}
 
 """
 s = must(s, "          # ── DEBUG: resolution trigger fired", RES_INFO + "          # ── DEBUG: resolution trigger fired")
@@ -645,7 +655,9 @@ s = must(
     "              - condition: template\n                value_template: '{{ enable_resolution_notification }}'\n"
     "            then:\n              - variables:\n                  res_btn_1",
     "              - condition: template\n"
-    "                value_template: '{{ enable_resolution_notification and (alert_was_sent or not skip_resolution_if_not_sent) }}'\n"
+    "                value_template: >-\n"
+    "                  {{ enable_resolution_notification and not no_alert_to_resolve\n"
+    "                     and (alert_was_sent or not skip_resolution_if_not_sent) }}\n"
     "            then:\n              - variables:\n                  res_btn_1",
 )
 

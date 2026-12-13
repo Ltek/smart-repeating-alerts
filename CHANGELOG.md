@@ -3,6 +3,14 @@
 Build numbers continue from Repeating Alert Notifications (last build 2026.07.30.39). Builds .1 to .3 below were
 made locally before the numbering was settled and were never published; .42 is the first published build.
 
+## v2026.12.13.48 — 2026-12-13
+
+- FIXED: a "resolved" notification for an alert that never ran, e.g. "CO cleared" and "Fire cleared" on every Home
+  Assistant restart. The sensors come back from unavailable as off, which fired the Resolution Trigger. Now the
+  resolution notification is only sent for an alert that was running: with Restart Persistence, when its helper
+  shows one; without it, not when the trigger's entity only came back from unavailable / unknown. Works for
+  template resolution triggers too (with Restart Persistence). A real alert still gets its resolution notification.
+
 ## v2026.12.13.47 — 2026-12-13
 
 - FIXED: alerts whose trigger is a template reading states (e.g. `{{ state_attr('sensor.keypad', 'fire') == true }}`)

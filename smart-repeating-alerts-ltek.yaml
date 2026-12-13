@@ -4,7 +4,7 @@ blueprint:
 
     **Repeating, actionable alerts for doors, windows, leaks, cameras and more**
 
-    🚀 Version 2026.12.13.47
+    🚀 Version 2026.12.13.48
 
     Smart Repeating Alerts is Repeating Alert Notifications (2026.07.30.39) plus camera snapshots, more delivery options and a
     test mode. Every Repeating Alerts input keeps its name, so an existing Repeating Alerts automation switches by
@@ -1539,6 +1539,16 @@ actions:
                 {%- endif -%}
               reminder_count: "{{ [notification_count | int - 1, 0] | max }}"
               trigger_fired_at: "{{ alert_started_at }}"
+              # no alert to resolve: the persistence helper shows none running, or (without one) the trigger's
+              #   entity only came back from unavailable / unknown, as after a restart (2026-12-13: "CO cleared" and
+              #   "Fire cleared" on every restart)
+              _res_from_restart: >-
+                {{ trigger.from_state is defined and trigger.from_state is not none
+                   and trigger.from_state.state in ['unavailable', 'unknown'] }}
+              _res_running: "{{ _res_helper.get('fired_at') is not none }}"
+              no_alert_to_resolve: >-
+                {{ (include_persistence and persistence_text and not _res_running)
+                   or (_res_from_restart and not _res_running) }}
 
           # ── DEBUG: resolution trigger fired ──────────────────────────────────
           - if:
@@ -1600,7 +1610,9 @@ actions:
           # ── 4. SEND RESOLUTION NOTIFICATION (optional) ─────────────────────
           - if:
               - condition: template
-                value_template: '{{ enable_resolution_notification and (alert_was_sent or not skip_resolution_if_not_sent) }}'
+                value_template: >-
+                  {{ enable_resolution_notification and not no_alert_to_resolve
+                     and (alert_was_sent or not skip_resolution_if_not_sent) }}
             then:
               - variables:
                   res_btn_1: '{{ "RES1_" ~ context.id }}'
